@@ -1,0 +1,345 @@
+// ---------- Generador y conexión ----------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums (roles, estados, tipos, etc.) ----------
+
+enum Rol {
+  empleado
+  administrador
+}
+
+enum NivelCurso {
+  basico
+  intermedio
+  avanzado
+}
+
+enum EstadoInscripcion {
+  inscrito
+  en_progreso
+  completado
+  abandonado
+}
+
+enum TipoPregunta {
+  opcion_multiple
+  verdadero_falso
+  respuesta_corta
+}
+
+// ---------- Modelos ----------
+
+// Usuarios
+model Usuario {
+  idUsuario     Int       @id @default(autoincrement()) @map("id_usuario")
+  nombre        String
+  apellido      String
+  email         String    @unique
+  passwordHash  String    @map("password_hash")
+  rol           Rol
+  fechaRegistro DateTime  @default(now()) @map("fecha_registro")
+  activo        Boolean   @default(true)
+  ultimoAcceso  DateTime? @map("ultimo_acceso")
+
+  // Relaciones
+  inscripciones         Inscripcion[]
+  progresosLecciones    ProgresoLeccion[]
+  intentosCuestionarios IntentoCuestionario[]
+  intentosExamenes      IntentoExamen[]
+
+  @@map("usuarios")
+}
+
+// Cursos
+model Curso {
+  idCurso            Int         @id @default(autoincrement()) @map("id_curso")
+  titulo             String
+  descripcion        String?
+  duracionEstimada   Int?        @map("duracion_estimada") // en minutos
+  nivel              NivelCurso?
+  fechaCreacion      DateTime    @default(now()) @map("fecha_creacion")
+  fechaActualizacion DateTime    @default(now()) @map("fecha_actualizacion")
+  activo             Boolean     @default(true)
+  imagenPortada      String?     @map("imagen_portada")
+
+  // Relaciones
+  lecciones     Leccion[]
+  inscripciones Inscripcion[]
+  examenes      Examen[]
+
+  @@map("cursos")
+}
+
+// Lecciones
+model Leccion {
+  idLeccion     Int      @id @default(autoincrement()) @map("id_leccion")
+  titulo        String
+  descripcion   String?
+  orden         Int
+  duracion      Int? // minutos
+  activa        Boolean  @default(true)
+  fechaCreacion DateTime @default(now()) @map("fecha_creacion")
+
+  cursoId Int   @map("id_curso")
+  curso   Curso @relation(fields: [cursoId], references: [idCurso])
+
+  materialesTexto MaterialTexto[]
+  materialesVideo MaterialVideo[]
+  cuestionarios   Cuestionario[]
+  progresos       ProgresoLeccion[]
+
+  @@map("lecciones")
+}
+
+// Material de texto
+model MaterialTexto {
+  idMaterialTexto Int      @id @default(autoincrement()) @map("id_material_texto")
+  contenido       String
+  orden           Int
+  fechaCreacion   DateTime @default(now()) @map("fecha_creacion")
+
+  leccionId Int     @map("id_leccion")
+  leccion   Leccion @relation(fields: [leccionId], references: [idLeccion])
+
+  @@map("materiales_texto")
+}
+
+// Material de video
+model MaterialVideo {
+  idMaterialVideo Int      @id @default(autoincrement()) @map("id_material_video")
+  urlVideo        String   @map("url_video")
+  titulo          String?
+  descripcion     String?
+  duracion        Int? // segundos o minutos, según decidas
+  orden           Int
+  fechaCreacion   DateTime @default(now()) @map("fecha_creacion")
+
+  leccionId Int     @map("id_leccion")
+  leccion   Leccion @relation(fields: [leccionId], references: [idLeccion])
+
+  @@map("materiales_video")
+}
+
+// Cuestionarios por lección
+model Cuestionario {
+  idCuestionario     Int      @id @default(autoincrement()) @map("id_cuestionario")
+  titulo             String
+  descripcion        String?
+  tiempoLimite       Int?     @map("tiempo_limite") // minutos
+  puntajeAprobacion  Decimal  @default(70.0) @map("puntaje_aprobacion") @db.Decimal(5, 2)
+  intentosPermitidos Int      @default(3) @map("intentos_permitidos")
+  fechaCreacion      DateTime @default(now()) @map("fecha_creacion")
+
+  leccionId Int     @map("id_leccion")
+  leccion   Leccion @relation(fields: [leccionId], references: [idLeccion])
+
+  preguntas PreguntaCuestionario[]
+  intentos  IntentoCuestionario[]
+
+  @@map("cuestionarios")
+}
+
+// Preguntas de cuestionarios
+model PreguntaCuestionario {
+  idPreguntaCuestionario Int          @id @default(autoincrement()) @map("id_pregunta")
+  textoPregunta          String       @map("texto_pregunta")
+  tipoPregunta           TipoPregunta @map("tipo_pregunta")
+  puntos                 Decimal      @default(1.0) @db.Decimal(5, 2)
+  orden                  Int
+
+  cuestionarioId Int          @map("id_cuestionario")
+  cuestionario   Cuestionario @relation(fields: [cuestionarioId], references: [idCuestionario])
+
+  opciones   OpcionRespuesta[]
+  respuestas RespuestaCuestionario[]
+
+  @@map("preguntas_cuestionario")
+}
+
+// Opciones de respuesta para cuestionarios
+model OpcionRespuesta {
+  idOpcion    Int     @id @default(autoincrement()) @map("id_opcion")
+  textoOpcion String  @map("texto_opcion")
+  esCorrecta  Boolean @default(false) @map("es_correcta")
+  orden       Int
+
+  preguntaId Int                  @map("id_pregunta")
+  pregunta   PreguntaCuestionario @relation(fields: [preguntaId], references: [idPreguntaCuestionario])
+
+  respuestas RespuestaCuestionario[] @relation("OpcionSeleccionadaCuestionario")
+
+  @@map("opciones_respuesta")
+}
+
+// Inscripciones a cursos
+model Inscripcion {
+  idInscripcion    Int                @id @default(autoincrement()) @map("id_inscripcion")
+  fechaInscripcion DateTime           @default(now()) @map("fecha_inscripcion")
+  fechaInicio      DateTime?          @map("fecha_inicio")
+  fechaCompletado  DateTime?          @map("fecha_completado")
+  progreso         Decimal            @default(0.0) @db.Decimal(5, 2)
+  estado           EstadoInscripcion?
+
+  usuarioId Int     @map("id_usuario")
+  cursoId   Int     @map("id_curso")
+  usuario   Usuario @relation(fields: [usuarioId], references: [idUsuario])
+  curso     Curso   @relation(fields: [cursoId], references: [idCurso])
+
+  @@unique([usuarioId, cursoId])
+  @@map("inscripciones")
+}
+
+// Progreso por lección
+model ProgresoLeccion {
+  idProgresoLeccion Int       @id @default(autoincrement()) @map("id_progreso")
+  completado        Boolean   @default(false)
+  fechaCompletado   DateTime? @map("fecha_completado")
+  tiempoInvertido   Int?      @map("tiempo_invertido") // minutos
+  porcentaje        Decimal?  @db.Decimal(5, 2)
+
+  usuarioId Int @map("id_usuario")
+  leccionId Int @map("id_leccion")
+
+  usuario Usuario @relation(fields: [usuarioId], references: [idUsuario])
+  leccion Leccion @relation(fields: [leccionId], references: [idLeccion])
+
+  @@unique([usuarioId, leccionId])
+  @@map("progreso_lecciones")
+}
+
+// Intentos de cuestionarios
+model IntentoCuestionario {
+  idIntentoCuestionario Int       @id @default(autoincrement()) @map("id_intento_cuestionario")
+  fechaInicio           DateTime  @default(now()) @map("fecha_inicio")
+  fechaFinalizacion     DateTime? @map("fecha_finalizacion")
+  puntajeObtenido       Decimal?  @map("puntaje_obtenido") @db.Decimal(5, 2)
+  puntajeTotal          Decimal?  @map("puntaje_total") @db.Decimal(5, 2)
+  porcentaje            Decimal?  @db.Decimal(5, 2)
+  aprobado              Boolean?
+  numeroIntento         Int       @default(1) @map("numero_intento")
+
+  usuarioId      Int          @map("id_usuario")
+  cuestionarioId Int          @map("id_cuestionario")
+  usuario        Usuario      @relation(fields: [usuarioId], references: [idUsuario])
+  cuestionario   Cuestionario @relation(fields: [cuestionarioId], references: [idCuestionario])
+
+  respuestas RespuestaCuestionario[]
+
+  @@map("intentos_cuestionarios")
+}
+
+// Respuestas de cuestionarios
+model RespuestaCuestionario {
+  idRespuestaCuestionario Int      @id @default(autoincrement()) @map("id_respuesta_cuestionario")
+  respuestaTexto          String?  @map("respuesta_texto")
+  esCorrecta              Boolean? @map("es_correcta")
+  puntosObtenidos         Decimal? @map("puntos_obtenidos") @db.Decimal(5, 2)
+
+  intentoId  Int  @map("id_intento_cuestionario")
+  preguntaId Int  @map("id_pregunta")
+  opcionId   Int? @map("id_opcion_seleccionada")
+
+  intento  IntentoCuestionario  @relation(fields: [intentoId], references: [idIntentoCuestionario])
+  pregunta PreguntaCuestionario @relation(fields: [preguntaId], references: [idPreguntaCuestionario])
+  opcion   OpcionRespuesta?     @relation("OpcionSeleccionadaCuestionario", fields: [opcionId], references: [idOpcion])
+
+  @@map("respuestas_cuestionarios")
+}
+
+// Exámenes finales por curso
+model Examen {
+  idExamen           Int      @id @default(autoincrement()) @map("id_examen")
+  titulo             String
+  descripcion        String?
+  tiempoLimite       Int?     @map("tiempo_limite") // minutos
+  puntajeAprobacion  Decimal  @default(70.0) @map("puntaje_aprobacion") @db.Decimal(5, 2)
+  intentosPermitidos Int      @default(3) @map("intentos_permitidos")
+  fechaCreacion      DateTime @default(now()) @map("fecha_creacion")
+
+  cursoId Int   @map("id_curso")
+  curso   Curso @relation(fields: [cursoId], references: [idCurso])
+
+  preguntas PreguntaExamen[]
+  intentos  IntentoExamen[]
+
+  @@map("examenes")
+}
+
+// Preguntas de examen
+model PreguntaExamen {
+  idPreguntaExamen Int          @id @default(autoincrement()) @map("id_pregunta_examen")
+  textoPregunta    String       @map("texto_pregunta")
+  tipoPregunta     TipoPregunta @map("tipo_pregunta")
+  puntos           Decimal      @default(1.0) @db.Decimal(5, 2)
+  orden            Int
+
+  examenId Int    @map("id_examen")
+  examen   Examen @relation(fields: [examenId], references: [idExamen])
+
+  opciones   OpcionRespuestaExamen[]
+  respuestas RespuestaExamen[]
+
+  @@map("preguntas_examen")
+}
+
+// Opciones de respuesta para examen
+model OpcionRespuestaExamen {
+  idOpcionExamen Int     @id @default(autoincrement()) @map("id_opcion_examen")
+  textoOpcion    String  @map("texto_opcion")
+  esCorrecta     Boolean @default(false) @map("es_correcta")
+  orden          Int
+
+  preguntaExamenId Int            @map("id_pregunta_examen")
+  preguntaExamen   PreguntaExamen @relation(fields: [preguntaExamenId], references: [idPreguntaExamen])
+
+  respuestas RespuestaExamen[] @relation("OpcionSeleccionadaExamen")
+
+  @@map("opciones_respuesta_examen")
+}
+
+// Intentos de exámenes
+model IntentoExamen {
+  idIntentoExamen   Int       @id @default(autoincrement()) @map("id_intento_examen")
+  fechaInicio       DateTime  @default(now()) @map("fecha_inicio")
+  fechaFinalizacion DateTime? @map("fecha_finalizacion")
+  puntajeObtenido   Decimal?  @map("puntaje_obtenido") @db.Decimal(5, 2)
+  puntajeTotal      Decimal?  @map("puntaje_total") @db.Decimal(5, 2)
+  porcentaje        Decimal?  @db.Decimal(5, 2)
+  aprobado          Boolean?
+  numeroIntento     Int       @default(1) @map("numero_intento")
+
+  usuarioId Int     @map("id_usuario")
+  examenId  Int     @map("id_examen")
+  usuario   Usuario @relation(fields: [usuarioId], references: [idUsuario])
+  examen    Examen  @relation(fields: [examenId], references: [idExamen])
+
+  respuestas RespuestaExamen[]
+
+  @@map("intentos_examenes")
+}
+
+// Respuestas de exámenes
+model RespuestaExamen {
+  idRespuestaExamen Int      @id @default(autoincrement()) @map("id_respuesta_examen")
+  respuestaTexto    String?  @map("respuesta_texto")
+  esCorrecta        Boolean? @map("es_correcta")
+  puntosObtenidos   Decimal? @map("puntos_obtenidos") @db.Decimal(5, 2)
+
+  intentoId        Int  @map("id_intento_examen")
+  preguntaExamenId Int  @map("id_pregunta_examen")
+  opcionExamenId   Int? @map("id_opcion_seleccionada")
+
+  intento        IntentoExamen          @relation(fields: [intentoId], references: [idIntentoExamen])
+  preguntaExamen PreguntaExamen         @relation(fields: [preguntaExamenId], references: [idPreguntaExamen])
+  opcionExamen   OpcionRespuestaExamen? @relation("OpcionSeleccionadaExamen", fields: [opcionExamenId], references: [idOpcionExamen])
+
+  @@map("respuestas_examenes")
+}
